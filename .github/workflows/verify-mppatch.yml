@@ -1,0 +1,153 @@
+# Adapted from MPPatch's MIT-licensed release build workflow:
+# https://github.com/Lymia/MPPatch/blob/v0.2.0-alpha.3/.github/workflows/build_dist.yml
+name: Verify MPPatch Windows release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SHELL: /bin/bash
+
+jobs:
+  buildNative:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora-toolbox:44
+    steps:
+      - run: sudo dnf update -y
+      - run: sudo dnf install -y mingw32-gcc mingw32-binutils java-25-openjdk-devel nasm make clang lld rustup libgcc.i686 glibc-devel.i686
+      - run: rustup-init -y
+
+      # Initialize git
+      - uses: actions/checkout@v7
+        with:
+          repository: Lymia/MPPatch
+          ref: 4f6c0af966acdcf0606fe01cd2a0997dae55e5d0
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: 'recursive'
+      - name: Verify source revision and release tag
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
+          test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
+          git log -1 --oneline
+
+      # Do the actual build
+      - name: Build native binaries
+        run: |
+          . "$HOME/.cargo/env"
+          scripts/ci/build_natives.sh
+
+      # Upload artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mppatch_ci_natives-linux.tar.gz
+          path: target/mppatch_ci_natives-linux.tar.gz
+
+  buildNativeImageWindows:
+    runs-on: windows-latest
+    needs:
+      - buildNative
+    steps:
+      - uses: sbt/setup-sbt@v1
+
+      # Initialize
+      - uses: actions/setup-java@v3
+        with:
+          distribution: 'liberica'
+          java-version: '25'
+      - uses: actions/checkout@v7
+        with:
+          repository: Lymia/MPPatch
+          ref: 4f6c0af966acdcf0606fe01cd2a0997dae55e5d0
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: 'recursive'
+      - name: Verify source revision and release tag
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
+          test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
+          git log -1 --oneline
+
+      # Download artifacts
+      - uses: actions/download-artifact@v8
+        with:
+          name: mppatch_ci_natives-linux.tar.gz
+          path: target/mppatch_ci_natives-linux
+      - run: mv target/mppatch_ci_natives-linux/* target/
+      - run: rm -Recurse -Force -Verbose target/mppatch_ci_natives-linux
+
+      # Do the actual build
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: pwsh -file scripts_legacy/ci/build-ni_win32.ps1
+
+      # Upload artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mppatch_ci_ni-win32
+          path: target/native-image-win32/*
+
+  buildInstallerWindows:
+    runs-on: windows-latest
+    needs:
+      - buildNativeImageWindows
+    steps:
+      - uses: sbt/setup-sbt@v1
+
+      # Initialize
+      - uses: actions/setup-java@v3
+        with:
+          distribution: 'liberica'
+          java-version: '25'
+      - uses: actions/checkout@v7
+        with:
+          repository: Lymia/MPPatch
+          ref: 4f6c0af966acdcf0606fe01cd2a0997dae55e5d0
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: 'recursive'
+      - name: Verify source revision and release tag
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
+          test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
+          git log -1 --oneline
+
+      # Download artifacts
+      - uses: actions/download-artifact@v8
+        with:
+          name: mppatch_ci_ni-win32
+          path: target/native-image-win32
+
+      # Do the actual build
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          # make it visible to all later steps
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - run: pwsh -file scripts_legacy/ci/build-installer_win32.ps1
+
+      - name: Calculate and compare installer SHA-256
+        shell: pwsh
+        run: |
+          $expected = 'cd8c83faae636183b6541f2f0e6dc2873ab73b9a9a8b28b8b4b89b2341d21cab'
+          $file = Get-Item 'target/MPPatch-Installer_win32_0.2.0-alpha.3.exe' -ErrorAction Stop
+          $actual = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $match = $actual -eq $expected
+          $report = @("File: $($file.Name)", "Built SHA-256: $actual", "Official SHA-256: $expected", "Exact match: $match")
+          $report | Tee-Object -FilePath target/SHA256-verification.txt
+          $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      # Upload artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mppatch_ci_installer-win32
+          path: |
+            target/MPPatch-Installer_*
+            target/SHA256-verification.txt
+          if-no-files-found: error
