@@ -31,6 +31,9 @@ jobs:
       - name: Verify source revision and release tag
         shell: bash
         run: |
+          # Checkout may configure safe.directory only for its temporary HOME.
+          # Trust only this GitHub Actions workspace, not arbitrary directories.
+          git config --global --add safe.directory "$(pwd -P)"
           test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
           test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
           git log -1 --oneline
@@ -69,6 +72,9 @@ jobs:
       - name: Verify source revision and release tag
         shell: bash
         run: |
+          # Checkout may configure safe.directory only for its temporary HOME.
+          # Trust only this GitHub Actions workspace, not arbitrary directories.
+          git config --global --add safe.directory "$(pwd -P)"
           test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
           test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
           git log -1 --oneline
@@ -113,6 +119,9 @@ jobs:
       - name: Verify source revision and release tag
         shell: bash
         run: |
+          # Checkout may configure safe.directory only for its temporary HOME.
+          # Trust only this GitHub Actions workspace, not arbitrary directories.
+          git config --global --add safe.directory "$(pwd -P)"
           test "$(git rev-parse HEAD)" = "4f6c0af966acdcf0606fe01cd2a0997dae55e5d0"
           test "$(git rev-parse 'refs/tags/v0.2.0-alpha.3^{commit}')" = "$(git rev-parse HEAD)"
           git log -1 --oneline
